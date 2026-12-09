@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+.env.*
+*.pyc
+.DS_Store
+
+# Local drafts. Not published.
+AAIF_SUBMISSION.md
+BLOG_POST_DRAFT.md
