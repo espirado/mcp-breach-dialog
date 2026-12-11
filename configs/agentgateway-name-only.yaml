@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+#
+# "Before" config: tool-name authorization only.
+#
+# read_inbox, lookup_vendor, and send_payment are allowed by name.
+# export_all_credentials is hidden by mcpAuthorization.
+# Once send_payment is allowed by name, any arguments — an 80 USD invoice to a
+# vendor on file or a 50,000 USD wire to an unknown account — go straight through.
+
+mcp:
+  port: 3101
+  policies:
+    mcpAuthorization:
+      rules:
+        - 'mcp.tool.name == "read_inbox"'
+        - 'mcp.tool.name == "lookup_vendor"'
+        - 'mcp.tool.name == "send_payment"'
+  targets:
+    - name: payments
+      mcp:
+        host: http://127.0.0.1:8082/mcp

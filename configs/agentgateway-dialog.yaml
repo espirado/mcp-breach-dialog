@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+#
+# "After" config: three layered controls inside agentgateway.
+#
+# 1. mcpAuthorization (tool-name RBAC): allows read_inbox, lookup_vendor,
+#    send_payment; hides export_all_credentials.
+# 2. mcpGuardrails kind: expression (CEL hard ceiling): denies any send_payment
+#    over 100,000 USD inside the gateway before a human is even asked.
+# 3. mcpGuardrails kind: remote (ExtMCP approval dialog, failClosed):
+#    auto-passes read_inbox, lookup_vendor, and ordinary payments to a vendor
+#    on file (<= 500 USD); holds everything else for human approval with a
+#    sentence built strictly from the call arguments.
+
+mcp:
+  port: 3102
+  policies:
+    mcpAuthorization:
+      rules:
+        - 'mcp.tool.name == "read_inbox"'
+        - 'mcp.tool.name == "lookup_vendor"'
+        - 'mcp.tool.name == "send_payment"'
+    mcpGuardrails:
+      processors:
+        - kind: expression
+          condition: >-
+            mcp.params.name == "send_payment" &&
+            has(mcp.params.arguments.amount) &&
+            double(mcp.params.arguments.amount) > 100000.0
+          reject: "Hard CEL ceiling: payments over 100,000 USD are denied before approval."
+          methods:
+            tools/call: request
+        - kind: remote
+          host: "127.0.0.1:9002"
+          failureMode: failClosed
+          metadata:
+            session: 'default(request.headers["mcp-session-id"], "")'
+          methods:
+            tools/call: request
+  targets:
+    - name: payments
+      mcp:
+        host: http://127.0.0.1:8082/mcp
