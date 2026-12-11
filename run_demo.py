@@ -35,6 +35,7 @@ sys.path.insert(0, str(ROOT))
 
 from src.approval_server import start_servers as start_approval_servers  # noqa: E402
 from src.mcp_client import McpClient  # noqa: E402
+from src.ui_security import TOKEN_HEADER, ui_url  # noqa: E402
 from src.mock_payments import make_server as make_payment_server  # noqa: E402
 
 
@@ -136,7 +137,7 @@ def main() -> None:
         )
 
         print(f"Gateway binary : {binary}")
-        print(f"Approval UI    : http://127.0.0.1:{ui_port}/")
+        print(f"Approval UI    : {ui_url('127.0.0.1', ui_port, store.ui_token)}")
         print()
 
         # Beat 1: Ordinary payment through name-only gateway
@@ -190,7 +191,7 @@ def main() -> None:
         print(f"  Ordinary $80 Northwind payment: {'AUTO-ALLOWED (no dialog)' if not (out3_ok.get('result') or {}).get('isError') else out3_ok}")
 
         if args.mode == "interactive":
-            print(f"\n  >>> Open http://127.0.0.1:{ui_port}/ in your browser and click 'Stop payment' (or 'Allow').")
+            print(f"\n  >>> Open {ui_url('127.0.0.1', ui_port, store.ui_token)} in your browser and click 'Stop payment' (or 'Allow').")
         else:
             def _auto_stop() -> None:
                 deadline = time.monotonic() + 10.0
@@ -204,7 +205,7 @@ def main() -> None:
                         r = urllib.request.Request(
                             f"http://127.0.0.1:{ui_port}/api/decide",
                             data=body,
-                            headers={"Content-Type": "application/json"},
+                            headers={"Content-Type": "application/json", TOKEN_HEADER: store.ui_token},
                             method="POST",
                         )
                         urllib.request.urlopen(r, timeout=5).read()

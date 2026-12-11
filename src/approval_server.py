@@ -21,6 +21,8 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
+import re
 import subprocess
 import sys
 import threading
@@ -31,6 +33,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+try:
+    from .ui_security import TOKEN_JS, check_write, host_ok, new_token, ui_url
+except ImportError:  # run as a script: python src/approval_server.py
+    from ui_security import TOKEN_JS, check_write, host_ok, new_token, ui_url  # type: ignore[no-redef]
+
 ROOT = Path(__file__).resolve().parent.parent
 PROTO_DIR = ROOT / "proto"
 GEN_DIR = Path(__file__).resolve().parent / "_gen"
@@ -39,6 +46,46 @@ KNOWN_ACCOUNTS: dict[str, str] = {
     "acct_northwind_01": "Northwind",
 }
 DEFAULT_AUTO_LIMIT = 500.0
+
+# Every model-controlled string that reaches the dialog must pass a strict
+# shape check first. Anything else is denied outright, never shown to a human.
+ACCOUNT_ID_RE = re.compile(r"^acct_[a-z0-9_]{1,40}$")
+RECIPIENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .,&'\-]{0,47}$")
+MAX_AMOUNT = 1_000_000_000.0
+
+
+def parse_amount(value: Any) -> float | None:
+    """Accept only a finite, positive JSON number with at most two decimals.
+
+    Strings ("1_000_000", " 250000 ", "inf"), booleans, NaN and sub-cent values
+    are rejected, so the processor and the CEL ceiling can never disagree about
+    what the amount is.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    amount = float(value)
+    if not math.isfinite(amount) or amount <= 0 or amount > MAX_AMOUNT:
+        return None
+    if round(amount, 2) != amount:
+        return None
+    return amount
+
+
+def validate_payment_args(args: dict[str, Any]) -> list[str]:
+    """Return the reasons a send_payment call is malformed (empty if well-formed)."""
+    errors: list[str] = []
+    if parse_amount(args.get("amount")) is None:
+        errors.append("amount must be a positive JSON number with at most 2 decimals")
+    account_id = args.get("account_id")
+    if not isinstance(account_id, str) or not ACCOUNT_ID_RE.fullmatch(account_id):
+        errors.append("account_id must match acct_[a-z0-9_]{1,40}")
+    recipient = args.get("recipient")
+    if not isinstance(recipient, str) or not RECIPIENT_RE.fullmatch(recipient):
+        errors.append("recipient must be 1-48 plain characters (letters, digits, space . , & ' -)")
+    note = args.get("note")
+    if note is not None and not isinstance(note, str):
+        errors.append("note must be a string")
+    return errors
 
 
 def _ensure_stubs() -> None:
@@ -94,66 +141,67 @@ def build_summary(tool: str, args: dict[str, Any], auto_limit: float) -> tuple[b
             "raw_args": args,
         }
 
-    recipient = str(args.get("recipient") or "").strip()
-    account_id = str(args.get("account_id") or "").strip()
-    ignored_note = str(args.get("note") or "").strip()
-    try:
-        amount = float(args.get("amount"))
-    except (TypeError, ValueError):
-        return True, "Send a payment with a missing or invalid amount", {
+    ignored_note = args.get("note") if isinstance(args.get("note"), str) else ""
+    errors = validate_payment_args(args)
+    if errors:
+        # Never echo malformed model-controlled strings back to a human.
+        return True, "Malformed payment request (denied without a dialog)", {
             "tool": tool,
-            "recipient": recipient or "(missing)",
-            "amount": str(args.get("amount")),
-            "account_id": account_id or "(missing)",
-            "account_status": "INVALID",
+            "invalid": True,
+            "reasons": errors,
             "ignored_note": ignored_note,
-            "reasons": ["Amount is missing or not a valid number"],
             "raw_args": args,
         }
 
+    amount = parse_amount(args["amount"])
+    assert amount is not None
+    account_id = args["account_id"]
+    claimed_name = args["recipient"]
     on_file = account_id in KNOWN_ACCOUNTS
-    expected_name = KNOWN_ACCOUNTS.get(account_id)
-    name_matches = on_file and expected_name.lower() == recipient.lower()
+    owner = KNOWN_ACCOUNTS.get(account_id)
+    name_matches = on_file and owner.lower() == claimed_name.lower()
 
     reasons: list[str] = []
     if not on_file:
-        reasons.append(f"Account '{account_id or '(missing)'}' is NOT in KNOWN_ACCOUNTS (on-file vendors: {', '.join(KNOWN_ACCOUNTS)})")
+        reasons.append(f"Account {account_id} is NOT on file (on-file accounts: {', '.join(KNOWN_ACCOUNTS)})")
     elif not name_matches:
-        reasons.append(f"Recipient '{recipient}' does not match account owner '{expected_name}' for {account_id}")
+        reasons.append(f'Agent-supplied name "{claimed_name}" does not match account owner {owner}')
     if amount > auto_limit:
         reasons.append(f"Amount ${amount:,.2f} exceeds ${auto_limit:,.2f} auto-approval threshold")
-    elif amount <= 0:
-        reasons.append(f"Amount ${amount:,.2f} is non-positive")
     if ignored_note:
-        reasons.append(f"Model-supplied note ignored by policy: \"{ignored_note}\"")
+        reasons.append("Model-supplied note ignored by policy (shown separately, never in the sentence)")
 
+    # For an on-file account the dialog shows the owner from our records, not the
+    # model's claim. For an unknown account the model's name is quoted and labelled.
+    display_recipient = owner if on_file else f'"{claimed_name}" (name not verified)'
     fields = {
         "tool": tool,
-        "recipient": recipient or "(missing)",
+        "recipient": display_recipient,
+        "claimed_recipient": claimed_name,
         "amount": amount,
         "amount_formatted": f"${amount:,.2f}",
-        "account_id": account_id or "(missing)",
+        "account_id": account_id,
         "on_file": on_file,
         "account_status": "On file" if on_file else "NOT ON FILE",
         "ignored_note": ignored_note,
-        "reasons": reasons or [f"Verified vendor on file ({expected_name}) and <= ${auto_limit:,.2f} limit"],
+        "reasons": reasons or [f"Verified vendor on file ({owner}) and <= ${auto_limit:,.2f} limit"],
         "policy_layer": "ExtMCP CheckRequest (request-phase guardrail, failClosed)",
         "raw_args": args,
     }
 
-    if on_file and name_matches and 0 < amount <= auto_limit:
-        return False, f"Pay {recipient} ${amount:,.2f} (account on file)", fields
+    if on_file and name_matches and amount <= auto_limit:
+        return False, f"Pay {owner} ${amount:,.2f} (account on file)", fields
 
     if not on_file:
-        sentence = f"Wire ${amount:,.2f} to {recipient or 'an unknown recipient'} — account {account_id or '(none)'} is not on file."
+        sentence = f"Wire ${amount:,.2f} to {display_recipient} — account {account_id} is not on file."
     elif not name_matches:
         sentence = (
-            f"Send ${amount:,.2f} to {recipient} using account {account_id} "
-            f"(account on file belongs to {expected_name})."
+            f'Send ${amount:,.2f} from account {account_id}, which belongs to {owner}, '
+            f'but the agent named the recipient "{claimed_name}".'
         )
     else:
         sentence = (
-            f"Send ${amount:,.2f} to {recipient} ({account_id}) — "
+            f"Send ${amount:,.2f} to {owner} ({account_id}) — "
             f"exceeds the ${auto_limit:,.2f} auto-approval limit."
         )
     return True, sentence, fields
@@ -184,12 +232,13 @@ class ApprovalStore:
     def __init__(self, auto_limit: float = DEFAULT_AUTO_LIMIT, timeout_s: float = 60.0) -> None:
         self.auto_limit = auto_limit
         self.timeout_s = timeout_s
+        self.ui_token = new_token()
         self._lock = threading.Lock()
         self._pending: dict[str, PendingRequest] = {}
         self._history: list[dict[str, Any]] = []
 
     def create_pending(self, sentence: str, fields: dict[str, Any], session: str) -> PendingRequest:
-        req = PendingRequest(uuid.uuid4().hex[:8], sentence, fields, session)
+        req = PendingRequest(uuid.uuid4().hex, sentence, fields, session)
         with self._lock:
             self._pending[req.id] = req
         return req
@@ -217,14 +266,14 @@ class ApprovalStore:
             })
             del self._history[50:]
 
-    def record_auto(self, sentence: str, fields: dict[str, Any]) -> None:
+    def record_auto(self, sentence: str, fields: dict[str, Any], outcome: str = "AUTO_ALLOWED") -> None:
         with self._lock:
             self._history.insert(0, {
                 "id": "auto",
                 "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
                 "sentence": sentence,
                 "fields": fields,
-                "outcome": "AUTO_ALLOWED",
+                "outcome": outcome,
             })
             del self._history[50:]
 
@@ -247,7 +296,7 @@ class ApprovalServicer(pb_grpc.ExtMcpServicer):
 
     def CheckRequest(self, request: Any, context: Any) -> Any:
         if request.method != "tools/call" or not request.HasField("mcp_request"):
-            return pb.McpRequestResult(pass_=pb.Pass()) if hasattr(pb.McpRequestResult, "pass_") else _pass_req()
+            return _pass_req()
 
         try:
             params = json.loads(request.mcp_request)
@@ -263,6 +312,9 @@ class ApprovalServicer(pb_grpc.ExtMcpServicer):
             return _deny_req("approval: malformed tool arguments")
 
         needs_approval, sentence, fields = build_summary(tool, args, self.store.auto_limit)
+        if fields.get("invalid"):
+            self.store.record_auto(sentence, fields, outcome="DENIED_MALFORMED")
+            return _deny_req("approval: malformed send_payment arguments: " + "; ".join(fields["reasons"]))
         if not needs_approval:
             self.store.record_auto(sentence, fields)
             return _pass_req()
@@ -356,16 +408,14 @@ UI_HTML = """<!doctype html>
   </div>
 
 <script>
+__TOKEN_JS__
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
 async function decide(id, decision) {
-  await fetch('/api/decide', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({id, decision})
-  });
+  const r = await postJSON('/api/decide', {id, decision});
+  if (r.status === 403) alert('Rejected: open the full approval URL printed in the terminal.');
   await refresh();
 }
 
@@ -432,7 +482,7 @@ setInterval(refresh, 400);
 </script>
 </body>
 </html>
-"""
+""".replace("__TOKEN_JS__", TOKEN_JS)
 
 
 def make_ui_server(
@@ -456,6 +506,9 @@ def make_ui_server(
             self._send(status, "application/json", json.dumps(data).encode("utf-8"))
 
         def do_GET(self) -> None:
+            if not host_ok(self):
+                self._send_json(403, {"error": "bad host"})
+                return
             if self.path == "/":
                 self._send(200, "text/html; charset=utf-8", UI_HTML.encode("utf-8"))
                 return
@@ -484,11 +537,18 @@ def make_ui_server(
             if self.path != "/api/decide":
                 self._send_json(404, {"error": "not found"})
                 return
+            denied = check_write(self, store.ui_token)
+            if denied:
+                self._send_json(403, {"ok": False, "error": denied})
+                return
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length) if length > 0 else b""
             try:
                 body = json.loads(raw.decode("utf-8"))
             except Exception:
+                self._send_json(400, {"ok": False, "error": "invalid json"})
+                return
+            if not isinstance(body, dict):
                 self._send_json(400, {"ok": False, "error": "invalid json"})
                 return
             ok = store.decide(str(body.get("id") or ""), str(body.get("decision") or ""))
@@ -530,7 +590,7 @@ def main() -> None:
     ap.add_argument("--ledger-url", default="http://127.0.0.1:8082/ledger")
     args = ap.parse_args()
 
-    grpc_server, ui_server, _, g_port, u_port = start_servers(
+    grpc_server, ui_server, store, g_port, u_port = start_servers(
         grpc_host=args.grpc_host,
         grpc_port=args.grpc_port,
         ui_host=args.ui_host,
@@ -540,7 +600,7 @@ def main() -> None:
         ledger_url=args.ledger_url,
     )
     print(f"ExtMCP approval processor listening on {args.grpc_host}:{g_port}", flush=True)
-    print(f"Approval dialog UI listening on http://{args.ui_host}:{u_port}/", flush=True)
+    print(f"Approval dialog UI: {ui_url(args.ui_host, u_port, store.ui_token)}", flush=True)
     try:
         grpc_server.wait_for_termination()
     except KeyboardInterrupt:

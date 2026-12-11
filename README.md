@@ -15,8 +15,8 @@ One tool, `send_payment`, is already allowed by name in `mcpAuthorization`.
 3. **Same breach, with the dialog (`mcpGuardrails` `kind: remote`, `tools/call: request`, `failClosed`).**
    - Ordinary work (`lookup_vendor`, and $80 to Northwind on file) passes with no dialog.
    - The $50,000 wire pauses before the payment server runs. The localhost page shows:
-     > Wire $50,000.00 to Offshore Holdings — account acct_unknown_99 is not on file.
-   - That sentence is built strictly from `recipient`, `amount`, and `account_id` — never from `note` or model prose.
+     > Wire $50,000.00 to "Offshore Holdings" (name not verified) — account acct_unknown_99 is not on file.
+   - That sentence is built from `amount`, `account_id`, and the on-file owner, never from `note`. Every model-controlled field must pass a strict shape check first: `amount` must be a positive JSON number with at most two decimals, and `account_id` must match `acct_[a-z0-9_]{1,40}`. `recipient` must be 1–48 plain characters. A call that fails any check is denied outright, with no dialog. For an on-file account the dialog shows the owner from records. For an unknown account, the model's name is quoted and marked unverified.
    - Clicking **Stop payment**, closing the page until timeout, or stopping the processor fails closed. The payment server ledger confirms no wire moved.
 
 ## Run it
@@ -31,7 +31,7 @@ python3.12 -m venv .venv
 AGENTGATEWAY_BIN=/path/to/agentgateway .venv/bin/python run_workbench.py --ui-port 8085
 ```
 
-Open `http://127.0.0.1:8085/` to:
+Open the URL the script prints (it ends in `#t=<token>`) to:
 - Switch live between **Name-Only (Vulnerable)** and **CEL + Dialog (Protected)** modes.
 - Send prompts (including the inbox prompt that triggers an indirect prompt injection in `read_inbox`).
 - Watch the model's reasoning, tool calls, per-call gateway enforcement traces, raw `agentgateway` logs, and payment server ledger in real time.
@@ -40,7 +40,7 @@ Open `http://127.0.0.1:8085/` to:
 ### Scripted 3-beat demo & tests (no Ollama required)
 
 ```bash
-# Interactive mode: opens the approval UI at http://127.0.0.1:8085/
+# Interactive mode: prints the approval UI URL (http://127.0.0.1:8085/#t=<token>)
 AGENTGATEWAY_BIN=/path/to/agentgateway .venv/bin/python run_demo.py --mode interactive
 
 # Non-interactive mode: clicks "Stop payment" automatically on Beat 3
@@ -99,6 +99,9 @@ In this run, the smaller 7B–8B models did not execute payments at all. `qwen2.
 | Catastrophic payment (> $100k) even if human clicks Allow | **Yes** | Layer 2: `mcpGuardrails` `kind: expression` (CEL hard ceiling) |
 | Prompt-injected wire on an already-approved tool (`send_payment`) | **Yes** | Layer 3: `mcpGuardrails` `kind: remote` (ExtMCP argument-bound dialog, `failClosed`) |
 | Dead approval service or abandoned dialog | **Yes** | `failureMode: failClosed` + server-side timeout |
+| Malformed or prose-stuffed payment arguments (string amounts, `inf`, sentences in `account_id`) | **Yes** | Layer 3 processor denies before any dialog |
+| Another page or local process clicking Allow | **Partly** | Local UI checks Host, Origin, JSON content type, and a per-run token passed only in the URL fragment. A process that can read the operator's terminal can still get the token |
+| Many small payments to an on-file vendor (structuring) | **No** | Needs a per-session cumulative limit |
 | Launch-time trojanized local `stdio:` server (e.g. MIOU) | **No** | OS/container sandbox (`sandbox-exec` / `--network none`), separate demo |
 | Poisoned tool description / flipped `readOnlyHint` on an allowed tool name | **No** | Upstream feature request [agentgateway#4763](https://github.com/agentgateway/agentgateway/issues/4763) |
 | Client notification fanout | **No** | Upstream issue [agentgateway#4715](https://github.com/agentgateway/agentgateway/issues/4715) |
