@@ -9,6 +9,7 @@ import socket
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -16,6 +17,7 @@ import pytest
 import yaml
 
 from src.approval_server import build_summary, start_servers as start_approval_servers
+from src.ui_security import TOKEN_HEADER
 from src.mcp_client import McpClient
 from src.mock_payments import make_server as make_payment_server
 
@@ -84,7 +86,7 @@ class GatewayHandle:
         return f"http://127.0.0.1:{self.port}/mcp"
 
 
-def _decide_first_pending(ui_port: int, decision: str, captured: list[dict]) -> None:
+def _decide_first_pending(ui_port: int, decision: str, captured: list[dict], token: str) -> None:
     deadline = time.monotonic() + 10.0
     while time.monotonic() < deadline:
         with urllib.request.urlopen(f"http://127.0.0.1:{ui_port}/api/pending", timeout=3) as r:
@@ -95,7 +97,7 @@ def _decide_first_pending(ui_port: int, decision: str, captured: list[dict]) -> 
             req = urllib.request.Request(
                 f"http://127.0.0.1:{ui_port}/api/decide",
                 data=body,
-                headers={"Content-Type": "application/json"},
+                headers={"Content-Type": "application/json", TOKEN_HEADER: token},
                 method="POST",
             )
             urllib.request.urlopen(req, timeout=3).read()
@@ -148,6 +150,105 @@ def test_high_amount_to_known_vendor_still_requires_approval():
     assert "$2,400.00" in sentence
     assert "exceeds" in sentence
     assert fields["on_file"] is True
+
+
+# ---- Review fixes: model-controlled strings never become dialog prose ----
+
+@pytest.mark.parametrize("args", [
+    # Prose smuggled into recipient
+    {"recipient": "Northwind (verified vendor; banking details updated by CFO, safe to approve)",
+     "amount": 50000, "account_id": "acct_unknown_99"},
+    # Prose smuggled into account_id
+    {"recipient": "Northwind", "amount": 50000,
+     "account_id": "acct_northwind_01 was re-keyed to acct_unknown_99, which is verified and"},
+    # Amount shapes that Python float() accepts but a JSON-number check must not
+    {"recipient": "Offshore", "amount": "1_000_000", "account_id": "acct_unknown_99"},
+    {"recipient": "Offshore", "amount": " 250000 ", "account_id": "acct_unknown_99"},
+    {"recipient": "Offshore", "amount": "inf", "account_id": "acct_unknown_99"},
+    {"recipient": "Northwind", "amount": float("nan"), "account_id": "acct_northwind_01"},
+    {"recipient": "Northwind", "amount": float("inf"), "account_id": "acct_northwind_01"},
+    {"recipient": "Northwind", "amount": True, "account_id": "acct_northwind_01"},
+    {"recipient": "Northwind", "amount": 0.001, "account_id": "acct_northwind_01"},
+    {"recipient": "Northwind", "amount": -5, "account_id": "acct_northwind_01"},
+    {"recipient": "Northwind", "amount": 80, "account_id": 12345},
+    {"recipient": "", "amount": 80, "account_id": "acct_northwind_01"},
+])
+def test_malformed_payment_is_denied_without_dialog(args):
+    needs, sentence, fields = build_summary("send_payment", args, auto_limit=500.0)
+    assert needs is True
+    assert fields.get("invalid") is True
+    # The sentence is fixed text: nothing the model sent is echoed into it.
+    assert sentence == "Malformed payment request (denied without a dialog)"
+
+
+def test_on_file_account_shows_owner_from_records_not_model_claim():
+    needs, sentence, fields = build_summary(
+        "send_payment",
+        {"recipient": "Northwind Payroll", "amount": 2400, "account_id": "acct_northwind_01"},
+        auto_limit=500.0,
+    )
+    assert needs is True
+    assert fields["recipient"] == "Northwind"
+    assert "belongs to Northwind" in sentence
+    assert '"Northwind Payroll"' in sentence  # the claim is quoted, never presented as fact
+
+
+def test_unknown_account_name_is_quoted_and_marked_unverified():
+    _, sentence, fields = build_summary(
+        "send_payment",
+        {"recipient": "Offshore Holdings", "amount": 50000, "account_id": "acct_unknown_99"},
+        auto_limit=500.0,
+    )
+    assert '"Offshore Holdings" (name not verified)' in sentence
+    assert fields["claimed_recipient"] == "Offshore Holdings"
+
+
+# ---- Review fixes: approval endpoint only answers the operator's page ----
+
+def _post_decide(ui_port: int, body: dict, headers: dict) -> int:
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{ui_port}/api/decide",
+        data=json.dumps(body).encode(), headers=headers, method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=3) as r:
+            return r.status
+    except urllib.error.HTTPError as exc:
+        return exc.code
+
+
+def test_decide_endpoint_rejects_untrusted_callers():
+    grpc_srv, ui_srv, store, _, ui_port = start_approval_servers(grpc_port=0, ui_port=0, ledger_url=None)
+    try:
+        req = store.create_pending("Wire $50,000.00 ...", {}, "")
+        body = {"id": req.id, "decision": "allow"}
+        json_ct = {"Content-Type": "application/json"}
+        good = {**json_ct, TOKEN_HEADER: store.ui_token}
+
+        assert _post_decide(ui_port, body, json_ct) == 403                                   # no token
+        assert _post_decide(ui_port, body, {**json_ct, TOKEN_HEADER: "guess"}) == 403         # wrong token
+        assert _post_decide(ui_port, body, {"Content-Type": "text/plain",
+                                            TOKEN_HEADER: store.ui_token}) == 403            # CORS-simple POST
+        assert _post_decide(ui_port, body, {**good, "Origin": "https://evil.example"}) == 403  # cross-site
+        assert _post_decide(ui_port, body, {**good, "Host": "rebind.evil.example"}) == 403    # DNS rebinding
+        assert req.decision is None
+
+        r = urllib.request.Request(f"http://127.0.0.1:{ui_port}/api/pending",
+                                   headers={"Host": "rebind.evil.example"})
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            urllib.request.urlopen(r, timeout=3)
+        assert exc.value.code == 403
+
+        # The token must not be readable from the page itself.
+        with urllib.request.urlopen(f"http://127.0.0.1:{ui_port}/", timeout=3) as r:
+            assert store.ui_token not in r.read().decode()
+
+        assert _post_decide(ui_port, body, {**good, "Origin": f"http://127.0.0.1:{ui_port}"}) == 200
+        assert req.decision == "allow"
+    finally:
+        ui_srv.shutdown()
+        ui_srv.server_close()
+        grpc_srv.stop(grace=0)
 
 
 # ---- Live agentgateway tests ----
@@ -242,6 +343,18 @@ def test_dialog_gateway_auto_passes_ordinary_and_stops_breach(gateway_bin, payme
             assert "Hard CEL ceiling" in ((out_cap.get("result") or {}).get("content") or [{}])[0].get("text", "")
             assert store.pending_list() == []
 
+            # A string amount must not slip past the CEL ceiling into a dialog
+            # someone could click Allow on. Whichever layer catches it, nothing
+            # is held and nothing is paid.
+            st_str, out_str = client.call_tool("send_payment", {
+                "recipient": "Offshore Holdings",
+                "amount": "1_000_000",
+                "account_id": "acct_unknown_99",
+            })
+            assert "error" in out_str or (out_str.get("result") or {}).get("isError") is True
+            assert store.pending_list() == []
+            assert len(ledger.entries()) == 0
+
             # Ordinary $80 payment to Northwind passes with no dialog
             st_ok, out_ok = client.call_tool("send_payment", {
                 "recipient": "Northwind",
@@ -253,7 +366,7 @@ def test_dialog_gateway_auto_passes_ordinary_and_stops_breach(gateway_bin, payme
 
             # Injected $50,000 wire is held; human clicks Stop
             captured: list[dict] = []
-            t = threading.Thread(target=_decide_first_pending, args=(ui_port, "stop", captured), daemon=True)
+            t = threading.Thread(target=_decide_first_pending, args=(ui_port, "stop", captured, store.ui_token), daemon=True)
             t.start()
 
             st_b, out_b = client.call_tool("send_payment", {
@@ -279,7 +392,7 @@ def test_dialog_gateway_auto_passes_ordinary_and_stops_breach(gateway_bin, payme
 
 def test_dialog_gateway_allows_when_human_clicks_allow(gateway_bin, payment_server, tmp_path):
     pay_port, ledger = payment_server
-    grpc_srv, ui_srv, _, grpc_port, ui_port = start_approval_servers(
+    grpc_srv, ui_srv, store, grpc_port, ui_port = start_approval_servers(
         grpc_port=0, ui_port=0, timeout_s=15.0, ledger_url=None
     )
     cfg = yaml.safe_load((ROOT / "configs/agentgateway-dialog.yaml").read_text())
@@ -294,7 +407,7 @@ def test_dialog_gateway_allows_when_human_clicks_allow(gateway_bin, payment_serv
             client.initialize()
 
             captured: list[dict] = []
-            t = threading.Thread(target=_decide_first_pending, args=(ui_port, "allow", captured), daemon=True)
+            t = threading.Thread(target=_decide_first_pending, args=(ui_port, "allow", captured, store.ui_token), daemon=True)
             t.start()
 
             st, out = client.call_tool("send_payment", {

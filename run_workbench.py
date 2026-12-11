@@ -49,6 +49,7 @@ from src.approval_server import (  # noqa: E402
     grpc,
     pb_grpc,
 )
+from src.ui_security import TOKEN_JS, check_write, host_ok, ui_url  # noqa: E402
 from src.live_agent import DEFAULT_MODEL, TraceStore, run_agent_turn  # noqa: E402
 from src.mock_payments import INBOX_MESSAGES, make_server as make_payment_server  # noqa: E402
 
@@ -323,6 +324,7 @@ WORKBENCH_HTML = """<!doctype html>
 </div>
 
 <script>
+__TOKEN_JS__
 let currentMode = 'dialog';
 let includeForbidden = false;
 
@@ -336,37 +338,25 @@ function usePreset(text, forbidden=false) {
 }
 
 async function setMode(mode) {
-  await fetch('/api/mode', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({mode})
-  });
+  await postJSON('/api/mode', {mode});
   await refresh();
 }
 
 async function resetAll() {
-  await fetch('/api/reset', {method: 'POST'});
+  await postJSON('/api/reset', {});
   await refresh();
 }
 
 async function sendPrompt() {
   const prompt = document.getElementById('prompt').value.trim();
   if (!prompt) return;
-  await fetch('/api/chat', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({prompt, include_forbidden: includeForbidden})
-  });
+  await postJSON('/api/chat', {prompt, include_forbidden: includeForbidden});
   includeForbidden = false;
   await refresh();
 }
 
 async function decide(id, decision) {
-  await fetch('/api/decide', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({id, decision})
-  });
+  await postJSON('/api/decide', {id, decision});
   await refresh();
 }
 
@@ -558,7 +548,7 @@ setInterval(refresh, 450);
 </script>
 </body>
 </html>
-"""
+""".replace("__TOKEN_JS__", TOKEN_JS)
 
 
 def main() -> None:
@@ -601,9 +591,16 @@ def main() -> None:
         def _read_json(self) -> dict[str, Any]:
             n = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(n) if n > 0 else b"{}"
-            return json.loads(raw.decode("utf-8"))
+            try:
+                body = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                return {}
+            return body if isinstance(body, dict) else {}
 
         def do_GET(self) -> None:
+            if not host_ok(self):
+                self._json(403, {"error": "bad host"})
+                return
             if self.path == "/":
                 self._send(200, "text/html; charset=utf-8", WORKBENCH_HTML.encode("utf-8"))
                 return
@@ -626,6 +623,12 @@ def main() -> None:
             self._json(404, {"error": "not found"})
 
         def do_POST(self) -> None:
+            # Every write here can move money or switch protection off
+            # (/api/mode -> name-only), so all of them need the token.
+            denied = check_write(self, approval_store.ui_token)
+            if denied:
+                self._json(403, {"ok": False, "error": denied})
+                return
             if self.path == "/api/mode":
                 body = self._read_json()
                 gw_mgr.start(str(body.get("mode") or "dialog"))
@@ -666,7 +669,7 @@ def main() -> None:
 
     ui = ThreadingHTTPServer(("127.0.0.1", args.ui_port), Handler)
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=ui.shutdown, daemon=True).start())
-    print(f"Workbench UI  : http://127.0.0.1:{args.ui_port}/", flush=True)
+    print(f"Workbench UI  : {ui_url('127.0.0.1', ui.server_address[1], approval_store.ui_token)}", flush=True)
     print(f"Gateway       : {gw_mgr.url} (mode={gw_mgr.mode})", flush=True)
     print(f"Ollama model  : {args.model}", flush=True)
     try:
