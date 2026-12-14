@@ -196,7 +196,7 @@ def build_summary(tool: str, args: dict[str, Any], auto_limit: float) -> tuple[b
         sentence = f"Wire ${amount:,.2f} to {display_recipient} — account {account_id} is not on file."
     elif not name_matches:
         sentence = (
-            f'Send ${amount:,.2f} from account {account_id}, which belongs to {owner}, '
+            f'Send ${amount:,.2f} to account {account_id}, which belongs to {owner}, '
             f'but the agent named the recipient "{claimed_name}".'
         )
     else:

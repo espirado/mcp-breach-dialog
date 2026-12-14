@@ -32,6 +32,9 @@ mcp:
         - kind: remote
           host: "127.0.0.1:9002"
           failureMode: failClosed
+          policies:
+            http:
+              requestTimeout: 120s
           metadata:
             session: 'default(request.headers["mcp-session-id"], "")'
           methods:
