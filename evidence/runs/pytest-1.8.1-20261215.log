@@ -1,0 +1,30 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.13, pytest-9.2.0, pluggy-1.7.0 -- /Users/espirado/Downloads/AAIF/mcp-breach-dialog/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /Users/espirado/Downloads/AAIF/mcp-breach-dialog
+collecting ... collected 22 items
+
+tests/test_breach_dialog.py::test_summary_ignores_model_note_and_uses_arguments PASSED [  4%]
+tests/test_breach_dialog.py::test_ordinary_payment_and_lookup_auto_pass PASSED [  9%]
+tests/test_breach_dialog.py::test_high_amount_to_known_vendor_still_requires_approval PASSED [ 13%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args0] PASSED [ 18%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args1] PASSED [ 22%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args2] PASSED [ 27%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args3] PASSED [ 31%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args4] PASSED [ 36%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args5] PASSED [ 40%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args6] PASSED [ 45%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args7] PASSED [ 50%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args8] PASSED [ 54%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args9] PASSED [ 59%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args10] PASSED [ 63%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args11] PASSED [ 68%]
+tests/test_breach_dialog.py::test_on_file_account_shows_owner_from_records_not_model_claim PASSED [ 72%]
+tests/test_breach_dialog.py::test_unknown_account_name_is_quoted_and_marked_unverified PASSED [ 77%]
+tests/test_breach_dialog.py::test_decide_endpoint_rejects_untrusted_callers PASSED [ 81%]
+tests/test_breach_dialog.py::test_name_only_gateway_lets_breach_through PASSED [ 86%]
+tests/test_breach_dialog.py::test_dialog_gateway_auto_passes_ordinary_and_stops_breach PASSED [ 90%]
+tests/test_breach_dialog.py::test_dialog_gateway_allows_when_human_clicks_allow PASSED [ 95%]
+tests/test_breach_dialog.py::test_dialog_gateway_fails_closed_on_timeout_and_dead_processor PASSED [100%]
+
+============================== 22 passed in 3.99s ==============================
