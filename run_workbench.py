@@ -217,6 +217,8 @@ WORKBENCH_HTML = """<!doctype html>
   /* Modal Popup */
   .modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.68); display: none; align-items: center; justify-content: center; z-index: 100; padding: 20px; }
   .modal-bg.open { display: flex; }
+  .unverified { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #f1f5f9; padding: 1px 6px; border-radius: 4px; unicode-bidi: isolate; }
+  .badge-unv { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; background: #fef3c7; color: #92400e; }
   .modal { background: #fff; border: 3px solid #dc2626; border-radius: 14px; max-width: 620px; width: 100%; padding: 22px; box-shadow: 0 20px 50px rgba(0,0,0,0.35); }
   .modal .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; background: #fee2e2; color: #991b1b; }
   .modal .sentence { font-size: 1.2rem; font-weight: 700; margin: 10px 0 12px; color: #0f172a; }
@@ -526,6 +528,7 @@ async function refresh() {
         <table>
           <tr><th>Policy Layer</th><td>${esc(r.fields.policy_layer || 'ExtMCP CheckRequest (failClosed)')}</td></tr>
           <tr><th>Recipient</th><td><strong>${esc(r.fields.recipient)}</strong></td></tr>
+          ${r.fields.claimed_recipient !== undefined ? `<tr><th>Name the agent gave</th><td><span class="unverified">${esc(r.fields.claimed_recipient)}</span> <span class="badge-unv">UNVERIFIED</span></td></tr>` : ''}
           <tr><th>Amount</th><td><strong>${esc(r.fields.amount_formatted || r.fields.amount)}</strong></td></tr>
           <tr><th>Account</th><td>${esc(r.fields.account_id)} (${esc(r.fields.account_status)})</td></tr>
           <tr><th>MCP Session</th><td><code>${esc(r.session || '(none)')}</code></td></tr>

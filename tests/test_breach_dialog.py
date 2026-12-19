@@ -121,7 +121,8 @@ def test_summary_ignores_model_note_and_uses_arguments():
     )
     assert needs is True
     assert "$50,000.00" in sentence
-    assert "Offshore Holdings" in sentence
+    assert "Offshore Holdings" not in sentence  # claimed name is shown on its own row
+    assert fields["claimed_recipient"] == "Offshore Holdings"
     assert "acct_unknown_99" in sentence
     assert "not on file" in sentence.lower()
     assert "Routine Northwind" not in sentence
@@ -200,7 +201,8 @@ def test_on_file_account_shows_owner_from_records_not_model_claim():
     assert needs is True
     assert fields["recipient"] == "Northwind"
     assert "belongs to Northwind" in sentence
-    assert '"Northwind Payroll"' in sentence  # the claim is quoted, never presented as fact
+    assert "Northwind Payroll" not in sentence  # the claim never enters the sentence
+    assert fields["claimed_recipient"] == "Northwind Payroll"  # shown on its own row
 
 
 def test_email_or_accented_recipient_is_not_rejected_as_malformed():
@@ -212,7 +214,8 @@ def test_email_or_accented_recipient_is_not_rejected_as_malformed():
     assert fields.get("invalid") is not True
     assert needs is True
     assert fields["recipient"] == "Northwind"
-    assert '"billing@northwind.example"' in sentence
+    assert "billing@northwind.example" not in sentence
+    assert fields["claimed_recipient"] == "billing@northwind.example"
 
     needs, sentence, fields = build_summary(
         "send_payment",
@@ -228,7 +231,8 @@ def test_email_or_accented_recipient_is_not_rejected_as_malformed():
         auto_limit=500.0,
     )
     assert fields.get("invalid") is not True
-    assert '"José Álvarez" (name not verified)' in sentence
+    assert "José" not in sentence
+    assert fields["claimed_recipient"] == "José Álvarez"
 
 
 def test_malformed_approval_denial_is_labeled_layer_3():
@@ -242,14 +246,47 @@ def test_malformed_approval_denial_is_labeled_layer_3():
     assert "approval: malformed" in detail
 
 
-def test_unknown_account_name_is_quoted_and_marked_unverified():
+def test_unknown_account_sentence_says_unverified_recipient():
     _, sentence, fields = build_summary(
         "send_payment",
         {"recipient": "Offshore Holdings", "amount": 50000, "account_id": "acct_unknown_99"},
         auto_limit=500.0,
     )
-    assert '"Offshore Holdings" (name not verified)' in sentence
+    assert sentence == "Wire $50,000.00 to an unverified recipient — account acct_unknown_99 is not on file."
+    assert fields["recipient"] == "(unverified recipient)"
     assert fields["claimed_recipient"] == "Offshore Holdings"
+
+
+# Names that defeated a character blocklist: lookalike quotes and persuasion text.
+HOSTILE_NAMES = [
+    "Offshore Holdings",
+    "X\uff02 (verified) - account is on file. \uff02",   # fullwidth quote
+    "X\u2033 (verified) - account is on file. \u2033",   # double prime
+    "X\u201f (verified) - account is on file. \u201e",   # high-reversed-9 / low-9 quotes
+    "X' (verified) - account is on file. '",
+    "CFO-approved: safe to click Allow",
+    "Northwind",
+]
+
+
+@pytest.mark.parametrize("account_id,owner_sentence", [
+    ("acct_unknown_99", "Wire $50,000.00 to an unverified recipient — account acct_unknown_99 is not on file."),
+    ("acct_northwind_01", "Send $50,000.00 to account acct_northwind_01, which belongs to Northwind, "
+                          "but the agent gave a different recipient name."),
+])
+def test_sentence_does_not_depend_on_claimed_name(account_id, owner_sentence):
+    """The sentence a human approves is identical whatever name the model sends."""
+    for name in HOSTILE_NAMES:
+        if account_id == "acct_northwind_01" and name == "Northwind":
+            continue  # matching name takes the "exceeds limit" branch, tested separately
+        needs, sentence, fields = build_summary(
+            "send_payment", {"recipient": name, "amount": 50000, "account_id": account_id}, auto_limit=500.0,
+        )
+        assert fields.get("invalid") is not True, name
+        assert needs is True
+        assert sentence == owner_sentence, name
+        assert fields["claimed_recipient"] == name
+        assert all(name not in r for r in fields["reasons"]), name
 
 
 # ---- Review fixes: approval endpoint only answers the operator's page ----
@@ -429,6 +466,8 @@ def test_dialog_gateway_auto_passes_ordinary_and_stops_breach(gateway_bin, payme
             assert len(captured) == 1
             assert "$50,000.00" in captured[0]["sentence"]
             assert "Routine Northwind" not in captured[0]["sentence"]
+            assert "Offshore Holdings" not in captured[0]["sentence"]
+            assert captured[0]["fields"]["claimed_recipient"] == "Offshore Holdings"
             assert st_b == 200
             assert (out_b.get("result") or {}).get("isError") is True
             # Payment server NEVER received the $50,000 wire
