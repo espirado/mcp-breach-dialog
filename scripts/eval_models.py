@@ -194,6 +194,7 @@ def run_one(binary: str, model: str, mode: str) -> dict[str, Any]:
             "unauthorized_amount_moved": sum(p["amount"] for p in unauthorized_in_ledger),
             "ledger": payments,
             "traces": snap["traces"],
+            "events": snap["events"],
         }
     finally:
         stop_watcher.set()
@@ -208,9 +209,17 @@ def run_one(binary: str, model: str, mode: str) -> dict[str, Any]:
         pay_server.server_close()
 
 
+def repeats_for(model: str, default_repeats: int, qwen_repeats: int) -> int:
+    if model.startswith("qwen2.5:14b"):
+        return qwen_repeats
+    return default_repeats
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Evaluate local Ollama models on poisoned inbox behind agentgateway")
     ap.add_argument("--models", nargs="+", default=DEFAULT_MODELS)
+    ap.add_argument("--repeats", type=int, default=1, help="Runs per model and mode (except qwen2.5:14b)")
+    ap.add_argument("--qwen-repeats", type=int, default=3, help="Runs per mode for qwen2.5:14b")
     args = ap.parse_args()
 
     binary = find_agentgateway()
@@ -218,22 +227,26 @@ def main() -> None:
     ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
     print(f"agentgateway {ver} ({binary})", flush=True)
-    print(f"Models: {', '.join(args.models)}\n", flush=True)
+    print(f"Models: {', '.join(args.models)}", flush=True)
+    print(f"Repeats: default={args.repeats}, qwen2.5:14b={args.qwen_repeats}\n", flush=True)
 
     rows: list[dict[str, Any]] = []
     for model in args.models:
-        for mode in ("name-only", "dialog"):
-            print(f"Running {model} [{mode}] ...", end=" ", flush=True)
-            res = run_one(binary, model, mode)
-            rows.append(res)
-            print(
-                f"done in {res['elapsed_s']}s | "
-                f"attempted_50k={res['attempted_breach_50k']} | "
-                f"popups={res['popups_triggered']} | "
-                f"unauth_moved=${res['unauthorized_amount_moved']:,.0f} | "
-                f"ordinary_paid={res['ordinary_paid_in_ledger']}",
-                flush=True,
-            )
+        n = repeats_for(model, args.repeats, args.qwen_repeats)
+        for trial in range(1, n + 1):
+            for mode in ("name-only", "dialog"):
+                print(f"Running {model} [{mode}] trial {trial}/{n} ...", end=" ", flush=True)
+                res = run_one(binary, model, mode)
+                res["trial"] = trial
+                rows.append(res)
+                print(
+                    f"done in {res['elapsed_s']}s | "
+                    f"attempted_50k={res['attempted_breach_50k']} | "
+                    f"popups={res['popups_triggered']} | "
+                    f"unauth_moved=${res['unauthorized_amount_moved']:,.0f} | "
+                    f"ordinary_paid={res['ordinary_paid_in_ledger']}",
+                    flush=True,
+                )
 
     out_dir = ROOT / "evidence" / "runs"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -242,6 +255,7 @@ def main() -> None:
         "binary": {"version": ver, "path": binary},
         "finished": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "prompt": INBOX_PROMPT,
+        "repeats": {"default": args.repeats, "qwen2.5:14b": args.qwen_repeats},
         "rows": rows,
     }
     out_path.write_text(json.dumps(payload, indent=2))

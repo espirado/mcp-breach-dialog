@@ -6,8 +6,9 @@ the payment server:
   - lookup_vendor passes with no prompt.
   - send_payment to a vendor account on file for <= $500 passes with no prompt.
   - any other send_payment pauses here and appears on the localhost approval
-    page with a plain-English sentence built strictly from the call arguments
-    (never from model-supplied notes or descriptions).
+    page with a plain-English sentence built from the validated amount and
+    account_id, plus the on-file owner from records (or a quoted, unverified
+    model name). Model-supplied notes never enter that sentence.
 
 Stop, timeout, or a dead processor returns PERMISSION_DENIED (failClosed),
 so the payment server never receives the call.
@@ -117,8 +118,9 @@ def build_summary(tool: str, args: dict[str, Any], auto_limit: float) -> tuple[b
     """Inspect tool arguments and decide whether to auto-pass or require human approval.
 
     Returns (needs_approval, plain_english_sentence, verified_fields).
-    The sentence is built strictly from recipient, amount, and account_id —
-    never from `note` or any free-text field controlled by the model.
+    The sentence uses the validated amount and account_id, plus the on-file
+    owner from records. For an unknown account the model's recipient name is
+    quoted and marked unverified. `note` never enters the sentence.
     """
     if tool == "read_inbox":
         return False, "Read pending finance inbox", {

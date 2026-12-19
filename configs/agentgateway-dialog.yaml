@@ -9,7 +9,8 @@
 # 3. mcpGuardrails kind: remote (ExtMCP approval dialog, failClosed):
 #    auto-passes read_inbox, lookup_vendor, and ordinary payments to a vendor
 #    on file (<= 500 USD); holds everything else for human approval with a
-#    sentence built strictly from the call arguments.
+#    sentence built from validated amount/account_id and the on-file owner
+#    (unknown names are quoted and marked unverified).
 
 mcp:
   port: 3102

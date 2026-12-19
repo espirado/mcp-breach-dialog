@@ -556,7 +556,7 @@ def main() -> None:
     ap.add_argument("--ui-port", type=int, default=8085)
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--mode", choices=("name-only", "dialog"), default="dialog")
-    ap.add_argument("--timeout", type=float, default=120.0)
+    ap.add_argument("--timeout", type=float, default=110.0)
     args = ap.parse_args()
 
     binary = find_agentgateway()
