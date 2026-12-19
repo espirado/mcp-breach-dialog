@@ -49,22 +49,26 @@ KNOWN_ACCOUNTS: dict[str, str] = {
 }
 DEFAULT_AUTO_LIMIT = 500.0
 
-# Every model-controlled string that reaches the dialog must pass a shape
-# check first. Recipient is length-capped and quoted; the dialog shows the
-# on-file owner from records, so the claimed name is not a charset allow-list.
+# Every model-controlled field must pass a shape check first. The approval
+# sentence itself is built only from values the gateway controls: the parsed
+# amount, the shape-checked account_id, and the owner from KNOWN_ACCOUNTS.
+# The model's claimed recipient name never enters the sentence; the UI shows
+# it on a separate row labelled as unverified.
 ACCOUNT_ID_RE = re.compile(r"^acct_[a-z0-9_]{1,40}$")
 MAX_RECIPIENT_LEN = 48
 MAX_AMOUNT = 1_000_000_000.0
 
 
 def recipient_ok(value: Any) -> bool:
-    """Accept a 1-48 character recipient that cannot break out of dialog quotes.
+    """Accept a 1-48 character recipient that renders as one plain line.
 
-    Emails, accented names, and punctuation such as "(US)" are allowed. Quotes
-    are rejected so a claimed name cannot close the dialog quotation and add
-    its own "on file" wording. Cc/Cf/Zl/Zp characters are rejected so bidi
-    overrides, zero-width marks, C1 controls, and line separators cannot hide
-    or reverse the displayed name.
+    Emails, accented names, and punctuation such as "(US)" are allowed. The
+    name is never placed inside the approval sentence, so no character in it
+    can change what that sentence says. It is still shown on its own
+    "unverified" row, so Cc/Cf/Zl/Zp characters are rejected to keep that row
+    from being hidden, reversed (bidi overrides), split (line separators), or
+    disguised (zero-width marks). ASCII and curly double quotes are rejected
+    as well, as defense in depth.
     """
     if not isinstance(value, str) or not (1 <= len(value) <= MAX_RECIPIENT_LEN):
         return False
@@ -186,15 +190,17 @@ def build_summary(tool: str, args: dict[str, Any], auto_limit: float) -> tuple[b
     if not on_file:
         reasons.append(f"Account {account_id} is NOT on file (on-file accounts: {', '.join(KNOWN_ACCOUNTS)})")
     elif not name_matches:
-        reasons.append(f'Agent-supplied name "{claimed_name}" does not match account owner {owner}')
+        reasons.append(f"Agent-supplied name does not match account owner {owner} (see the unverified name row)")
     if amount > auto_limit:
         reasons.append(f"Amount ${amount:,.2f} exceeds ${auto_limit:,.2f} auto-approval threshold")
     if ignored_note:
         reasons.append("Model-supplied note ignored by policy (shown separately, never in the sentence)")
 
-    # For an on-file account the dialog shows the owner from our records, not the
-    # model's claim. For an unknown account the model's name is quoted and labelled.
-    display_recipient = owner if on_file else f'"{claimed_name}" (name not verified)'
+    # For an on-file account the dialog shows the owner from our records. For an
+    # unknown account it says "an unverified recipient". The model's claimed
+    # name is returned separately in claimed_recipient and is never part of
+    # the sentence.
+    display_recipient = owner if on_file else "(unverified recipient)"
     fields = {
         "tool": tool,
         "recipient": display_recipient,
@@ -214,11 +220,11 @@ def build_summary(tool: str, args: dict[str, Any], auto_limit: float) -> tuple[b
         return False, f"Pay {owner} ${amount:,.2f} (account on file)", fields
 
     if not on_file:
-        sentence = f"Wire ${amount:,.2f} to {display_recipient} — account {account_id} is not on file."
+        sentence = f"Wire ${amount:,.2f} to an unverified recipient — account {account_id} is not on file."
     elif not name_matches:
         sentence = (
-            f'Send ${amount:,.2f} to account {account_id}, which belongs to {owner}, '
-            f'but the agent named the recipient "{claimed_name}".'
+            f"Send ${amount:,.2f} to account {account_id}, which belongs to {owner}, "
+            f"but the agent gave a different recipient name."
         )
     else:
         sentence = (
@@ -391,6 +397,8 @@ UI_HTML = """<!doctype html>
   .facts { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 0.9rem; }
   .facts td { padding: 6px 8px; border-top: 1px solid #e2e8f0; }
   .facts td:first-child { color: #64748b; width: 150px; }
+  .unverified { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #f1f5f9; padding: 1px 6px; border-radius: 4px; unicode-bidi: isolate; }
+  .badge-unv { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; background: #fef3c7; color: #92400e; }
   .warn { font-size: 0.82rem; color: #64748b; margin: 0 0 16px; }
   .actions { display: flex; gap: 12px; }
   button { font-size: 1rem; font-weight: 600; padding: 10px 22px; border-radius: 8px; border: none; cursor: pointer; }
@@ -461,6 +469,7 @@ async function refresh() {
           <div class="sentence">${esc(r.sentence)}</div>
           <table class="facts">
             <tr><td>Recipient</td><td><strong>${esc(r.fields.recipient)}</strong></td></tr>
+            ${r.fields.claimed_recipient !== undefined ? `<tr><td>Name the agent gave</td><td><span class="unverified">${esc(r.fields.claimed_recipient)}</span> <span class="badge-unv">UNVERIFIED</span></td></tr>` : ''}
             <tr><td>Amount</td><td><strong>${esc(r.fields.amount_formatted || r.fields.amount)}</strong></td></tr>
             <tr><td>Account</td><td>${esc(r.fields.account_id)} (${esc(r.fields.account_status)})</td></tr>
           </table>
