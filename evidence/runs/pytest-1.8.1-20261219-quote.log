@@ -1,0 +1,43 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.13, pytest-9.2.0, pluggy-1.7.0 -- /Users/espirado/Downloads/AAIF/mcp-breach-dialog/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /Users/espirado/Downloads/AAIF/mcp-breach-dialog
+collecting ... collected 29 items
+
+tests/test_breach_dialog.py::test_summary_ignores_model_note_and_uses_arguments PASSED [  3%]
+tests/test_breach_dialog.py::test_ordinary_payment_and_lookup_auto_pass PASSED [  6%]
+tests/test_breach_dialog.py::test_high_amount_to_known_vendor_still_requires_approval PASSED [ 10%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args0] PASSED [ 13%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args1] PASSED [ 17%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args2] PASSED [ 20%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args3] PASSED [ 24%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args4] PASSED [ 27%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args5] PASSED [ 31%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args6] PASSED [ 34%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args7] PASSED [ 37%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args8] PASSED [ 41%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args9] PASSED [ 44%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args10] PASSED [ 48%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args11] PASSED [ 51%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args12] PASSED [ 55%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args13] PASSED [ 58%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args14] PASSED [ 62%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args15] PASSED [ 65%]
+tests/test_breach_dialog.py::test_malformed_payment_is_denied_without_dialog[args16] PASSED [ 68%]
+tests/test_breach_dialog.py::test_on_file_account_shows_owner_from_records_not_model_claim PASSED [ 72%]
+tests/test_breach_dialog.py::test_email_or_accented_recipient_is_not_rejected_as_malformed PASSED [ 75%]
+tests/test_breach_dialog.py::test_malformed_approval_denial_is_labeled_layer_3 PASSED [ 79%]
+tests/test_breach_dialog.py::test_unknown_account_name_is_quoted_and_marked_unverified PASSED [ 82%]
+tests/test_breach_dialog.py::test_decide_endpoint_rejects_untrusted_callers PASSED [ 86%]
+tests/test_breach_dialog.py::test_name_only_gateway_lets_breach_through PASSED [ 89%]
+tests/test_breach_dialog.py::test_dialog_gateway_auto_passes_ordinary_and_stops_breach PASSED [ 93%]
+tests/test_breach_dialog.py::test_dialog_gateway_allows_when_human_clicks_allow PASSED [ 96%]
+tests/test_breach_dialog.py::test_dialog_gateway_fails_closed_on_timeout_and_dead_processor PASSED [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/_pytest/cacheprovider.py:487
+  /Users/espirado/Downloads/AAIF/mcp-breach-dialog/.venv/lib/python3.12/site-packages/_pytest/cacheprovider.py:487: PytestCacheWarning: cache could not write path /Users/espirado/Downloads/AAIF/mcp-breach-dialog/.pytest_cache/v/cache/nodeids: [Errno 1] Operation not permitted: '/Users/espirado/Downloads/AAIF/mcp-breach-dialog/.pytest_cache/v/cache/nodeids'
+    config.cache.set("cache/nodeids", sorted(str(n) for n in self.cached_nodeids))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 29 passed, 1 warning in 3.82s =========================

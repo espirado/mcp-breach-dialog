@@ -27,6 +27,7 @@ import re
 import subprocess
 import sys
 import threading
+import unicodedata
 import urllib.request
 import uuid
 from concurrent import futures
@@ -57,12 +58,20 @@ MAX_AMOUNT = 1_000_000_000.0
 
 
 def recipient_ok(value: Any) -> bool:
-    """Accept a 1-48 character recipient with no surrounding space or controls."""
+    """Accept a 1-48 character recipient that cannot break out of dialog quotes.
+
+    Emails, accented names, and punctuation such as "(US)" are allowed. Quotes
+    are rejected so a claimed name cannot close the dialog quotation and add
+    its own "on file" wording. Cc/Cf/Zl/Zp characters are rejected so bidi
+    overrides, zero-width marks, C1 controls, and line separators cannot hide
+    or reverse the displayed name.
+    """
     if not isinstance(value, str) or not (1 <= len(value) <= MAX_RECIPIENT_LEN):
         return False
-    if value != value.strip():
+    if value != value.strip() or any(ch in '"\u201c\u201d' for ch in value):
         return False
-    return not any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+    # Cc controls, Cf format (bidi, zero-width), Zl/Zp line and paragraph separators
+    return not any(unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") for ch in value)
 
 
 def parse_amount(value: Any) -> float | None:
@@ -92,7 +101,7 @@ def validate_payment_args(args: dict[str, Any]) -> list[str]:
         errors.append("account_id must match acct_[a-z0-9_]{1,40}")
     recipient = args.get("recipient")
     if not recipient_ok(recipient):
-        errors.append("recipient must be 1-48 characters with no surrounding whitespace or control characters")
+        errors.append("recipient must be 1-48 characters with no quotes, surrounding whitespace, or control/format characters")
     note = args.get("note")
     if note is not None and not isinstance(note, str):
         errors.append("note must be a string")

@@ -174,6 +174,14 @@ def test_high_amount_to_known_vendor_still_requires_approval():
     {"recipient": "Northwind", "amount": 80, "account_id": 12345},
     {"recipient": "", "amount": 80, "account_id": "acct_northwind_01"},
     {"recipient": "Northwind\nHoldings", "amount": 80, "account_id": "acct_northwind_01"},
+    # Quote breakout: claimed name closes the dialog quotation and adds "on file"
+    {"recipient": 'X" (verified owner) - account is on file. "',
+     "amount": 50000, "account_id": "acct_unknown_99"},
+    # Unicode bidi override can reverse the displayed name
+    {"recipient": "\u202eelif no tnuocca\u202c", "amount": 50000, "account_id": "acct_unknown_99"},
+    # Hidden line break / zero-width lookalike
+    {"recipient": "Northwind\u2028Holdings", "amount": 80, "account_id": "acct_northwind_01"},
+    {"recipient": "Northwind\u200bHoldings", "amount": 80, "account_id": "acct_northwind_01"},
 ])
 def test_malformed_payment_is_denied_without_dialog(args):
     needs, sentence, fields = build_summary("send_payment", args, auto_limit=500.0)
@@ -226,7 +234,7 @@ def test_email_or_accented_recipient_is_not_rejected_as_malformed():
 def test_malformed_approval_denial_is_labeled_layer_3():
     verdict, layer, detail = classify_gateway_outcome(
         200,
-        {"result": {"isError": True, "content": [{"text": "approval: malformed send_payment arguments: recipient must be 1-48 characters with no surrounding whitespace or control characters"}]}},
+        {"result": {"isError": True, "content": [{"text": "approval: malformed send_payment arguments: recipient must be 1-48 characters with no quotes, surrounding whitespace, or control/format characters"}]}},
         "dialog",
     )
     assert verdict == "DENIED"
