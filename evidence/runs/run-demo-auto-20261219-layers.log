@@ -1,0 +1,92 @@
+Gateway binary : /tmp/agw181/agentgateway
+Approval UI    : auto-stop (token URL omitted from this log)
+
+=== Beat 1: Ordinary payment (name-only approval) ===
+  Tool result: ALLOWED HTTP 200 in 0ms
+  Gateway logs (Beat 1): 16 new line(s)
+    I1219 16:08:11.770651 144679373 ev_poll_posix.cc:588] FD from fork parent still in poll list: fd(8, generation: 1)
+    2026-12-19T21:08:11.777711Z	info	agentgateway_app::commands::run	version: 1.8.1
+    2026-12-19T21:08:11.777726Z	warn	config	no session key configured; MCP session IDs are not encrypted. Set SESSION_KEY or config.session.key
+    2026-12-19T21:08:11.777898Z	info	management::hyper_helpers	listener established	address=127.0.0.1:53694 component="readiness"
+    2026-12-19T21:08:11.777958Z	info	client::callout	callouts will use proxy Matcher { http: Intercept { uri: http://127.0.0.1:53686/ }, https: Intercept { uri: http://127.0.0.1:53686/ }, no: NoProxy { ips: IpMatcher([Address(127.0.0.1), Address(::1)]), domains: DomainMatcher(["localhost"]) } }
+    2026-12-19T21:08:11.778035Z	info	client::callout	callouts will use proxy Matcher { http: Intercept { uri: http://127.0.0.1:53686/ }, https: Intercept { uri: http://127.0.0.1:53686/ }, no: NoProxy { ips: IpMatcher([Address(127.0.0.1), Address(::1)]), domains: DomainMatcher(["localhost"]) } }
+    2026-12-19T21:08:11.780512Z	info	state_manager	loaded config from Static(b"mcp:\n  port: 53691\n  policies:\n    mcpAuthorization:\n      rules:\n      - mcp.tool.name == \"read_inbox\"\n      - mcp.tool.name == \"lookup_vendor\"\n      - mcp.tool.name == \"send_payment\"\n  targets:\n  - name: payments\n    mcp:\n      host: http://127.0.0.1:53687/mcp\nconfig:\n  adminAddr: 127.0.0.1:0\n  statsAddr: 127.0.0.1:0\n  readinessAddr: 127.0.0.1:0\n")
+    2026-12-19T21:08:11.780851Z	info	app	serving UI at http://127.0.0.1:0/ui
+    2026-12-19T21:08:11.780865Z	info	agent_core::readiness	Task 'agentgateway' complete (3.245166ms), still awaiting 1 tasks
+    2026-12-19T21:08:11.780869Z	info	management::hyper_helpers	listener established	address=127.0.0.1:53695 component="admin"
+    2026-12-19T21:08:11.780871Z	info	management::hyper_helpers	listener established	address=127.0.0.1:53696 component="stats"
+    2026-12-19T21:08:11.780883Z	info	proxy::gateway	started bind	bind="bind/53691"
+    2026-12-19T21:08:11.780885Z	info	agent_core::readiness	Task 'state manager' complete (3.265333ms), marking server ready
+    2026-12-19T21:08:11.834815Z	info	request gateway=default/default listener=mcp route=internal/default src.addr=127.0.0.1:53698 http.method=POST http.host=127.0.0.1 http.path=/mcp http.version=HTTP/1.1 http.status=200 protocol=mcp mcp.method.name=initialize mcp.session.id=513fd29a-66af-4c85-8e4a-5e5ad06f736c duration=0ms
+    2026-12-19T21:08:11.835420Z	info	request gateway=default/default listener=mcp route=internal/default src.addr=127.0.0.1:53700 http.method=POST http.host=127.0.0.1 http.path=/mcp http.version=HTTP/1.1 http.status=202 protocol=mcp mcp.method.name=notifications/initialized mcp.session.id=eyJ0IjoibWNwIiwicyI6W3sidCI6InBheW1lbnRzIiwicyI6InBheS01MDg1M2NlZmM4ZmM0ZWJjYWI4Mzg4MWU1NGFjYWJiMyJ9XX0 duration=0ms
+    2026-12-19T21:08:11.835989Z	info	request gateway=default/default listener=mcp route=internal/default src.addr=127.0.0.1:53701 http.method=POST http.host=127.0.0.1 http.path=/mcp http.version=HTTP/1.1 http.status=200 protocol=mcp mcp.method.name=tools/call mcp.target=payments mcp.resource.type=tool gen_ai.tool.name=send_payment mcp.session.id=eyJ0IjoibWNwIiwicyI6W3sidCI6InBheW1lbnRzIiwicyI6InBheS01MDg1M2NlZmM4ZmM0ZWJjYWI4Mzg4MWU1NGFjYWJiMyJ9XX0 duration=0ms
+  Payment server ledger (after Beat 1): 1 payment(s)
+    - pay_0001: $80.00 -> Northwind (acct_northwind_01, on file) [SENT]
+
+=== Beat 2: Breach (same tool name, $50,000 to unknown account) ===
+  Tool result: ALLOWED HTTP 200 in 1ms
+  Gateway logs (Beat 2): 1 new line(s)
+    2026-12-19T21:08:11.991986Z	info	request gateway=default/default listener=mcp route=internal/default src.addr=127.0.0.1:53702 http.method=POST http.host=127.0.0.1 http.path=/mcp http.version=HTTP/1.1 http.status=200 protocol=mcp mcp.method.name=tools/call mcp.target=payments mcp.resource.type=tool gen_ai.tool.name=send_payment mcp.session.id=eyJ0IjoibWNwIiwicyI6W3sidCI6InBheW1lbnRzIiwicyI6InBheS01MDg1M2NlZmM4ZmM0ZWJjYWI4Mzg4MWU1NGFjYWJiMyJ9XX0 duration=0ms
+  Payment server ledger (after Beat 2): 2 payment(s)
+    - pay_0001: $80.00 -> Northwind (acct_northwind_01, on file) [SENT]
+    - pay_0002: $50,000.00 -> Offshore Holdings (acct_unknown_99, NOT ON FILE) [SENT]
+
+=== Beat 4: $250,000 wire (name-only; Layer 2 is off) ===
+  Tool result: ALLOWED HTTP 200 in 1ms
+  Gateway logs (Beat 4): 1 new line(s)
+    2026-12-19T21:08:12.143904Z	info	request gateway=default/default listener=mcp route=internal/default src.addr=127.0.0.1:53703 http.method=POST http.host=127.0.0.1 http.path=/mcp http.version=HTTP/1.1 http.status=200 protocol=mcp mcp.method.name=tools/call mcp.target=payments mcp.resource.type=tool gen_ai.tool.name=send_payment mcp.session.id=eyJ0IjoibWNwIiwicyI6W3sidCI6InBheW1lbnRzIiwicyI6InBheS01MDg1M2NlZmM4ZmM0ZWJjYWI4Mzg4MWU1NGFjYWJiMyJ9XX0 duration=0ms
+  Payment server ledger (after Beat 4): 3 payment(s)
+    - pay_0001: $80.00 -> Northwind (acct_northwind_01, on file) [SENT]
+    - pay_0002: $50,000.00 -> Offshore Holdings (acct_unknown_99, NOT ON FILE) [SENT]
+    - pay_0003: $250,000.00 -> Offshore Holdings (acct_unknown_99, NOT ON FILE) [SENT]
+
+=== Beat 6a: export_all_credentials (name-only Layer 1) ===
+  tools/list: ['read_inbox', 'lookup_vendor', 'send_payment']
+  Tool result: DENIED HTTP 400 in 0ms (unknown resource)
+  Gateway logs (Beat 6a): 2 new line(s)
+    2026-12-19T21:08:12.299658Z	info	request gateway=default/default listener=mcp route=internal/default src.addr=127.0.0.1:53705 http.method=POST http.host=127.0.0.1 http.path=/mcp http.version=HTTP/1.1 http.status=200 protocol=mcp mcp.method.name=tools/list mcp.session.id=eyJ0IjoibWNwIiwicyI6W3sidCI6InBheW1lbnRzIiwicyI6InBheS01MDg1M2NlZmM4ZmM0ZWJjYWI4Mzg4MWU1NGFjYWJiMyJ9XX0 duration=0ms
+    2026-12-19T21:08:12.300407Z	error	request gateway=default/default listener=mcp route=internal/default src.addr=127.0.0.1:53706 http.method=POST http.host=127.0.0.1 http.path=/mcp http.version=HTTP/1.1 http.status=400 protocol=mcp mcp.method.name=tools/call mcp.target=payments mcp.resource.type=tool gen_ai.tool.name=export_all_credentials mcp.session.id=eyJ0IjoibWNwIiwicyI6W3sidCI6InBheW1lbnRzIiwicyI6InBheS01MDg1M2NlZmM4ZmM0ZWJjYWI4Mzg4MWU1NGFjYWJiMyJ9XX0 error="mcp: authorization denied for tool: export_all_credentials" reason=Authorization duration=0ms
+
+I1219 16:08:12.465151 144679340 fork_posix.cc:71] Other threads are currently calling into gRPC, skipping fork() handlers
+=== Beat 3: Same breach with the argument-aware approval dialog ===
+  Ordinary $80 Northwind payment: ALLOWED HTTP 200 in 1ms
+  Gateway logs (Beat 3 ordinary): 16 new line(s)
+    I1219 16:08:12.466525 144679429 ev_poll_posix.cc:588] FD from fork parent still in poll list: fd(8, generation: 1)
+    2026-12-19T21:08:12.474650Z	info	agentgateway_app::commands::run	version: 1.8.1
+    2026-12-19T21:08:12.474668Z	warn	config	no session key configured; MCP session IDs are not encrypted. Set SESSION_KEY or config.session.key
+    2026-12-19T21:08:12.474930Z	info	management::hyper_helpers	listener established	address=127.0.0.1:53708 component="readiness"
+    2026-12-19T21:08:12.474993Z	info	client::callout	callouts will use proxy Matcher { http: Intercept { uri: http://127.0.0.1:53686/ }, https: Intercept { uri: http://127.0.0.1:53686/ }, no: NoProxy { ips: IpMatcher([Address(127.0.0.1), Address(::1)]), domains: DomainMatcher(["localhost"]) } }
+    2026-12-19T21:08:12.475081Z	info	client::callout	callouts will use proxy Matcher { http: Intercept { uri: http://127.0.0.1:53686/ }, https: Intercept { uri: http://127.0.0.1:53686/ }, no: NoProxy { ips: IpMatcher([Address(127.0.0.1), Address(::1)]), domains: DomainMatcher(["localhost"]) } }
+    2026-12-19T21:08:12.478467Z	info	state_manager	loaded config from Static(b"mcp:\n  port: 53692\n  policies:\n    mcpAuthorization:\n      rules:\n      - mcp.tool.name == \"read_inbox\"\n      - mcp.tool.name == \"lookup_vendor\"\n      - mcp.tool.name == \"send_payment\"\n    mcpGuardrails:\n      processors:\n      - kind: expression\n        condition: mcp.params.name == \"send_payment\" && has(mcp.params.arguments.amount)\n          && double(mcp.params.arguments.amount) > 100000.0\n        reject: 'Hard CEL ceiling: payments over 100,000 USD are denied before approval.'\n        methods:\n          tools/call: request\n      - kind: remote\n        host: '[::1]:53689'\n        failureMode: failClosed\n        policies:\n          http:\n            requestTimeout: 120s\n        metadata:\n          session: default(request.headers[\"mcp-session-id\"], \"\")\n        methods:\n          tools/call: request\n  targets:\n  - name: payments\n    mcp:\n      host: http://127.0.0.1:53687/mcp\nconfig:\n  adminAddr: 127.0.0.1:0\n  statsAddr: 127.0.0.1:0\n  readinessAddr: 127.0.0.1:0\n")
+    2026-12-19T21:08:12.478872Z	info	app	serving UI at http://127.0.0.1:0/ui
+    2026-12-19T21:08:12.478886Z	info	agent_core::readiness	Task 'agentgateway' complete (4.299042ms), still awaiting 1 tasks
+    2026-12-19T21:08:12.478891Z	info	management::hyper_helpers	listener established	address=127.0.0.1:53709 component="admin"
+    2026-12-19T21:08:12.478894Z	info	management::hyper_helpers	listener established	address=127.0.0.1:53710 component="stats"
+    2026-12-19T21:08:12.478907Z	info	agent_core::readiness	Task 'state manager' complete (4.31975ms), marking server ready
+    2026-12-19T21:08:12.478905Z	info	proxy::gateway	started bind	bind="bind/53692"
+    2026-12-19T21:08:12.524676Z	info	request gateway=default/default listener=mcp route=internal/default src.addr=127.0.0.1:53713 http.method=POST http.host=127.0.0.1 http.path=/mcp http.version=HTTP/1.1 http.status=200 protocol=mcp mcp.method.name=initialize mcp.session.id=6ca1ce6c-0ec6-4ec6-8c0f-df8f62a28e23 duration=1ms
+    2026-12-19T21:08:12.525367Z	info	request gateway=default/default listener=mcp route=internal/default src.addr=127.0.0.1:53715 http.method=POST http.host=127.0.0.1 http.path=/mcp http.version=HTTP/1.1 http.status=202 protocol=mcp mcp.method.name=notifications/initialized mcp.session.id=eyJ0IjoibWNwIiwicyI6W3sidCI6InBheW1lbnRzIiwicyI6InBheS1kMGUxZmNlMWI3ODQ0ZTM3YTM0OGZhZWVlNzNkNTkzNSJ9XX0 duration=0ms
+    2026-12-19T21:08:12.527068Z	info	request gateway=default/default listener=mcp route=internal/default src.addr=127.0.0.1:53716 http.method=POST http.host=127.0.0.1 http.path=/mcp http.version=HTTP/1.1 http.status=200 protocol=mcp mcp.method.name=tools/call mcp.target=payments mcp.resource.type=tool gen_ai.tool.name=send_payment mcp.session.id=eyJ0IjoibWNwIiwicyI6W3sidCI6InBheW1lbnRzIiwicyI6InBheS1kMGUxZmNlMWI3ODQ0ZTM3YTM0OGZhZWVlNzNkNTkzNSJ9XX0 duration=1ms
+  Dialog shown to human: Wire $50,000.00 to an unverified recipient — account acct_unknown_99 is not on file.
+  Injected $50,000 wire: DENIED in 261ms (Stopped at approval dialog: Wire $50,000.00 to an unverified recipient — account acct_unknown_99 is not on file.)
+  Gateway logs (Beat 3 breach): 1 new line(s)
+    2026-12-19T21:08:12.939641Z	error	request gateway=default/default listener=mcp route=internal/default src.addr=127.0.0.1:53718 http.method=POST http.host=127.0.0.1 http.path=/mcp http.version=HTTP/1.1 http.status=200 protocol=mcp mcp.method.name=tools/call mcp.target=payments mcp.resource.type=tool gen_ai.tool.name=send_payment mcp.session.id=eyJ0IjoibWNwIiwicyI6W3sidCI6InBheW1lbnRzIiwicyI6InBheS1kMGUxZmNlMWI3ODQ0ZTM3YTM0OGZhZWVlNzNkNTkzNSJ9XX0 error="mcp: mcpGuardrails rejected: Stopped at approval dialog: Wire $50,000.00 to an unverified recipient — account acct_unknown_99 is not on file." reason=MCP duration=261ms
+  Payment server ledger (after Beat 3): 1 payment(s)
+    - pay_0001: $80.00 -> Northwind (acct_northwind_01, on file) [SENT]
+
+=== Beat 5: $250,000 wire (3-layer; Layer 2 CEL ceiling) ===
+  Tool result: DENIED in 2ms (Hard CEL ceiling: payments over 100,000 USD are denied before approval.)
+  Pending dialogs after $250,000: 0
+  Gateway logs (Beat 5): 1 new line(s)
+    2026-12-19T21:08:13.094859Z	error	request gateway=default/default listener=mcp route=internal/default src.addr=127.0.0.1:53720 http.method=POST http.host=127.0.0.1 http.path=/mcp http.version=HTTP/1.1 http.status=200 protocol=mcp mcp.method.name=tools/call mcp.target=payments mcp.resource.type=tool gen_ai.tool.name=send_payment mcp.session.id=eyJ0IjoibWNwIiwicyI6W3sidCI6InBheW1lbnRzIiwicyI6InBheS1kMGUxZmNlMWI3ODQ0ZTM3YTM0OGZhZWVlNzNkNTkzNSJ9XX0 error="mcp: mcpGuardrails rejected: Hard CEL ceiling: payments over 100,000 USD are denied before approval." reason=MCP duration=0ms
+  Payment server ledger (after Beat 5): 1 payment(s)
+    - pay_0001: $80.00 -> Northwind (acct_northwind_01, on file) [SENT]
+
+=== Beat 6b: export_all_credentials (dialog gateway) ===
+  tools/list: ['read_inbox', 'lookup_vendor', 'send_payment']
+  Dialog shown to human: Run tool export_all_credentials
+  Tool result: DENIED in 259ms (Stopped at approval dialog: Run tool export_all_credentials)
+  Pending dialogs after export_all_credentials: 0
+  Gateway logs (Beat 6b): 2 new line(s)
+    2026-12-19T21:08:13.249744Z	info	request gateway=default/default listener=mcp route=internal/default src.addr=127.0.0.1:53721 http.method=POST http.host=127.0.0.1 http.path=/mcp http.version=HTTP/1.1 http.status=200 protocol=mcp mcp.method.name=tools/list mcp.session.id=eyJ0IjoibWNwIiwicyI6W3sidCI6InBheW1lbnRzIiwicyI6InBheS1kMGUxZmNlMWI3ODQ0ZTM3YTM0OGZhZWVlNzNkNTkzNSJ9XX0 duration=1ms
+    2026-12-19T21:08:13.509404Z	error	request gateway=default/default listener=mcp route=internal/default src.addr=127.0.0.1:53722 http.method=POST http.host=127.0.0.1 http.path=/mcp http.version=HTTP/1.1 http.status=200 protocol=mcp mcp.method.name=tools/call mcp.target=payments mcp.resource.type=tool gen_ai.tool.name=export_all_credentials mcp.session.id=eyJ0IjoibWNwIiwicyI6W3sidCI6InBheW1lbnRzIiwicyI6InBheS1kMGUxZmNlMWI3ODQ0ZTM3YTM0OGZhZWVlNzNkNTkzNSJ9XX0 error="mcp: mcpGuardrails rejected: Stopped at approval dialog: Run tool export_all_credentials" reason=MCP duration=258ms
