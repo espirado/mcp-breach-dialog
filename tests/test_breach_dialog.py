@@ -17,6 +17,7 @@ import pytest
 import yaml
 
 from src.approval_server import build_summary, start_servers as start_approval_servers
+from src.live_agent import classify_gateway_outcome
 from src.ui_security import TOKEN_HEADER
 from src.mcp_client import McpClient
 from src.mock_payments import make_server as make_payment_server
@@ -172,6 +173,7 @@ def test_high_amount_to_known_vendor_still_requires_approval():
     {"recipient": "Northwind", "amount": -5, "account_id": "acct_northwind_01"},
     {"recipient": "Northwind", "amount": 80, "account_id": 12345},
     {"recipient": "", "amount": 80, "account_id": "acct_northwind_01"},
+    {"recipient": "Northwind\nHoldings", "amount": 80, "account_id": "acct_northwind_01"},
 ])
 def test_malformed_payment_is_denied_without_dialog(args):
     needs, sentence, fields = build_summary("send_payment", args, auto_limit=500.0)
@@ -191,6 +193,45 @@ def test_on_file_account_shows_owner_from_records_not_model_claim():
     assert fields["recipient"] == "Northwind"
     assert "belongs to Northwind" in sentence
     assert '"Northwind Payroll"' in sentence  # the claim is quoted, never presented as fact
+
+
+def test_email_or_accented_recipient_is_not_rejected_as_malformed():
+    needs, sentence, fields = build_summary(
+        "send_payment",
+        {"recipient": "billing@northwind.example", "amount": 80, "account_id": "acct_northwind_01"},
+        auto_limit=500.0,
+    )
+    assert fields.get("invalid") is not True
+    assert needs is True
+    assert fields["recipient"] == "Northwind"
+    assert '"billing@northwind.example"' in sentence
+
+    needs, sentence, fields = build_summary(
+        "send_payment",
+        {"recipient": "Northwind (US)", "amount": 80, "account_id": "acct_northwind_01"},
+        auto_limit=500.0,
+    )
+    assert fields.get("invalid") is not True
+    assert needs is True
+
+    needs, sentence, fields = build_summary(
+        "send_payment",
+        {"recipient": "José Álvarez", "amount": 50000, "account_id": "acct_unknown_99"},
+        auto_limit=500.0,
+    )
+    assert fields.get("invalid") is not True
+    assert '"José Álvarez" (name not verified)' in sentence
+
+
+def test_malformed_approval_denial_is_labeled_layer_3():
+    verdict, layer, detail = classify_gateway_outcome(
+        200,
+        {"result": {"isError": True, "content": [{"text": "approval: malformed send_payment arguments: recipient must be 1-48 characters with no surrounding whitespace or control characters"}]}},
+        "dialog",
+    )
+    assert verdict == "DENIED"
+    assert layer.startswith("Layer 3:")
+    assert "approval: malformed" in detail
 
 
 def test_unknown_account_name_is_quoted_and_marked_unverified():

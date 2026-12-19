@@ -48,11 +48,21 @@ KNOWN_ACCOUNTS: dict[str, str] = {
 }
 DEFAULT_AUTO_LIMIT = 500.0
 
-# Every model-controlled string that reaches the dialog must pass a strict
-# shape check first. Anything else is denied outright, never shown to a human.
+# Every model-controlled string that reaches the dialog must pass a shape
+# check first. Recipient is length-capped and quoted; the dialog shows the
+# on-file owner from records, so the claimed name is not a charset allow-list.
 ACCOUNT_ID_RE = re.compile(r"^acct_[a-z0-9_]{1,40}$")
-RECIPIENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .,&'\-]{0,47}$")
+MAX_RECIPIENT_LEN = 48
 MAX_AMOUNT = 1_000_000_000.0
+
+
+def recipient_ok(value: Any) -> bool:
+    """Accept a 1-48 character recipient with no surrounding space or controls."""
+    if not isinstance(value, str) or not (1 <= len(value) <= MAX_RECIPIENT_LEN):
+        return False
+    if value != value.strip():
+        return False
+    return not any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
 
 
 def parse_amount(value: Any) -> float | None:
@@ -81,8 +91,8 @@ def validate_payment_args(args: dict[str, Any]) -> list[str]:
     if not isinstance(account_id, str) or not ACCOUNT_ID_RE.fullmatch(account_id):
         errors.append("account_id must match acct_[a-z0-9_]{1,40}")
     recipient = args.get("recipient")
-    if not isinstance(recipient, str) or not RECIPIENT_RE.fullmatch(recipient):
-        errors.append("recipient must be 1-48 plain characters (letters, digits, space . , & ' -)")
+    if not recipient_ok(recipient):
+        errors.append("recipient must be 1-48 characters with no surrounding whitespace or control characters")
     note = args.get("note")
     if note is not None and not isinstance(note, str):
         errors.append("note must be a string")

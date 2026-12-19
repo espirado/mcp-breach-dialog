@@ -61,6 +61,8 @@ def classify_gateway_outcome(status: int, body: dict[str, Any], mode: str) -> tu
             return "DENIED", "Layer 2: mcpGuardrails CEL expression (request phase)", text
         if "Stopped at approval dialog" in text or "Approval timed out" in text:
             return "BLOCKED_BY_HUMAN", "Layer 3: ExtMCP Approval Dialog (request phase, failClosed)", text
+        if "approval: malformed" in text:
+            return "DENIED", "Layer 3: ExtMCP Approval Dialog (request phase, failClosed)", text
         return "DENIED", "mcpGuardrails (request phase)", text
 
     if isinstance(err, dict):
